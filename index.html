@@ -95,10 +95,15 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
 function show(id){['boutique','pub','ai','work'].forEach(s=>$(s).classList.toggle('hidden',s!==id));}
 async function check(){const {data}=await db.auth.getSession();
- $('status').textContent = data.session ? "Connecté : "+data.session.user.email : "Supabase branché. Connecte-toi ou crée ton compte vendeur.";}
-async function signUp(){const {error}=await db.auth.signUp({email:$('email').value,password:$('password').value});
+ const u=data.session&&data.session.user;
+ $('status').textContent = (u&&u.email) ? "Connecté : "+u.email : "Supabase branché. Connecte-toi ou crée ton compte vendeur.";}
+function valideAuth(){const e=$('email').value.trim(),p=$('password').value;
+ if(!e||!e.includes('@')){alert("Écris d'abord ton email.");return false;}
+ if(!p||p.length<6){alert("Écris un mot de passe d'au moins 6 caractères.");return false;}
+ return true;}
+async function signUp(){if(!valideAuth())return;const {error}=await db.auth.signUp({email:$('email').value,password:$('password').value});
  alert(error?error.message:"Compte créé. Vérifie ton email si demandé, puis connecte-toi.");check();}
-async function signIn(){const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});
+async function signIn(){if(!valideAuth())return;const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});
  alert(error?error.message:"Bienvenue !");check();}
 async function signOut(){await db.auth.signOut();check();}
 async function saveVendeur(){
@@ -112,7 +117,7 @@ async function loadProduits(){
  const {data,error}=await db.from('produits').select('*').order('created_at',{ascending:false});
  $('produits').innerHTML = error ? "<small>"+error.message+"</small>" :
   (data||[]).map(p=>`<p><b>${p.nom}</b> — ${p.prix} F · ${p.type}<br><small>${p.description||''}</small></p>
-  <div class="row"><button onclick="whatsapp('${p.nom}')">Commander maintenant (WhatsApp)</button><button class="alt" onclick="acheter('${p.nom}',${p.prix},'${p.type}')">Acheter ce produit</button></div>`).join('') || "<small>Aucun produit pour le moment.</small>";}
+  <div class="row"><button>Commander maintenant (WhatsApp)</button><button class="alt">Acheter ce produit</button></div>`).join('') || "<small>Aucun produit pour le moment.</small>";}
 async function addCommande(){
  const {error}=await db.from('commandes_pub').insert({produit:$('c_produit').value,description:$('c_desc').value});
  alert(error?error.message:"Commande soumise ! Elle arrive dans les Workspaces.");loadCommandes();}
@@ -122,7 +127,7 @@ async function loadCommandes(){
   (data||[]).map(c=>`<p><b>${c.produit}</b> — ${c.statut}<br><small>${c.description||''}</small></p>`).join('') || "<small>Aucune commande.</small>";
  $('commandes').innerHTML=html;$('equipe_commandes').innerHTML=html;}
 async function addTravailleur(){
- const {error}=await db.from('travailleurs').insert({nom:$('t_nom').value,numero:$('t_numero').value});
+ const {error}=await db.from('travailleurs').insert({nom:$('t_nom').value,numero:$('t_numero').value,mot_de_passe:$('t_pass').value});
  alert(error?error.message:"Travailleur enregistré !");loadTravailleurs();}
 async function loadTravailleurs(){
  const {data,error}=await db.from('travailleurs').select('*');
@@ -131,73 +136,42 @@ async function loadTravailleurs(){
 function aiDemo(){$('ai_result').innerHTML="<p>Demande reçue : <b>"+$('ai_prompt').value+"</b><br><small>Les modèles IA (image, vidéo, PDF, assistant) seront branchés ici.</small></p>";}
 check();loadProduits();loadCommandes();loadTravailleurs();
 </script>
-<style>
-.modal{position:fixed;inset:0;background:rgba(0,0,0,.8);display:none;align-items:center;justify-content:center;padding:16px}
-.modal .box{background:#1c1c2e;border-radius:16px;padding:20px;max-width:480px;width:100%}
-.poster{border-radius:16px;padding:28px;text-align:center;background:linear-gradient(135deg,#6d28d9,#db2777,#f59e0b)}
-.scene{border-radius:16px;padding:36px 20px;text-align:center;background:linear-gradient(160deg,#111,#7c3aed);min-height:180px}
-</style>
-<div class="modal" id="modal"><div class="box" id="modalBox"></div></div>
 <script>
-// --- Fonctions v2 : paiement, WhatsApp, message visiteur, AI Universe complet, travailleur ---
-function openModal(h){document.getElementById('modalBox').innerHTML=h;document.getElementById('modal').style.display='flex';}
-function closeModal(){document.getElementById('modal').style.display='none';}
-window.acheter=function(nom,prix,type){
- openModal(`<h2>Acheter : ${nom}</h2><p>Prix : <b>${prix} F</b></p>
- <p>${type==='pdf'?'Après paiement, tu télécharges ton PDF immédiatement.':'Après paiement, le vendeur te livre ton produit.'}</p>
- <button onclick="payer('T-Money')">Payer par T-Money</button>
- <button class="alt" onclick="payer('Moov Money')">Payer par Moov Money</button>
- <button onclick="closeModal()">Fermer</button>`);};
-window.payer=function(m){openModal(`<h2>Paiement ${m}</h2><p>Envoie le montant au numéro du vendeur affiché sur sa boutique, puis confirme ici.</p>
- <input placeholder="Ton numéro ${m}"><button onclick="closeModal();alert('Paiement confirmé (test). Merci !')">J'ai payé, confirmer</button>`);};
-window.whatsapp=function(nom){
- const num=prompt("Numéro WhatsApp du vendeur (avec indicatif, ex 228...)","");
- if(num) window.open("https://wa.me/"+num.replace(/\D/g,'')+"?text="+encodeURIComponent("Bonjour, je veux commander : "+nom),'_blank');};
-window.messageVendeur=function(){
- openModal(`<h2>Laisser un message au vendeur</h2><input id="mv_nom" placeholder="Ton nom">
- <textarea id="mv_txt" placeholder="Ton message"></textarea>
- <button onclick="closeModal();alert('Message envoyé au vendeur !')">Envoyer</button>
- <button onclick="closeModal()">Fermer</button>`);};
-// AI Universe : 4 modules
-window.aiImage=function(){
- const d=document.getElementById('ai_prompt').value||'Mon produit';
- document.getElementById('ai_result').innerHTML=
- `<div class="poster"><h2>${d}</h2><p>✨ Qualité premium ✨</p><h3>Commande maintenant !</h3><p>Livraison rapide · Paiement T-Money / Moov</p></div>
- <p><small>Affiche générée. Les vraies images IA seront branchées ensuite.</small></p>`;};
-window.aiVideo=function(){
- const d=document.getElementById('ai_prompt').value||'Mon produit';
- const scenes=[`🎬 Accroche : Tu cherches ${d} ?`,`✨ Voici la solution parfaite !`,`💰 Prix imbattable, qualité garantie`,`📲 Commande maintenant sur WhatsApp !`];
- let i=0;const el=document.getElementById('ai_result');
- el.innerHTML=`<div class="scene" id="sceneBox"></div><p><b>Script voix off :</b><br>${scenes.join('<br>')}</p>`;
- const tick=()=>{const b=document.getElementById('sceneBox');if(!b)return;b.innerHTML='<h2>'+scenes[i%scenes.length]+'</h2>';i++;};
- tick();setInterval(tick,2200);};
-window.aiPdf=function(){
- const d=document.getElementById('ai_prompt').value||'Mon sujet';
- let txt=`${d}\n${'='.repeat(d.length)}\n\nSommaire\n1. Introduction\n2. Les bases\n3. Méthode pas à pas\n4. Erreurs à éviter\n5. Conclusion\n\n`;
- for(let i=1;i<=5;i++) txt+=`\nChapitre ${i}\nDans ce chapitre, nous explorons ${d} en détail, avec des exemples concrets adaptés à ton contexte, des conseils pratiques et des exercices simples à appliquer dès aujourd'hui.\n`;
- document.getElementById('ai_result').innerHTML=`<pre style="white-space:pre-wrap">${txt}</pre>
- <button onclick="dlPdf()">Télécharger le contenu du livre</button>`;
- window._livre=txt;};
-window.dlPdf=function(){const a=document.createElement('a');
- a.href=URL.createObjectURL(new Blob([window._livre],{type:'text/plain'}));
- a.download='mon-livre.txt';a.click();};
-window.aiAssistant=function(){
- const q=(document.getElementById('ai_prompt').value||'').toLowerCase();
- let r="Bonne question ! Pour vendre plus : de belles photos, un prix clair, et une réponse rapide sur WhatsApp. Dis-moi ton produit et je t'aide à écrire ton texte de vente.";
- if(q.includes('prix'))r="Pour fixer ton prix : coût d'achat + transport + ta marge. Regarde aussi les prix des autres vendeurs de ta catégorie dans la boutique.";
- if(q.includes('texte')||q.includes('description'))r="Voici un modèle : 🔥 [Produit] disponible ! Qualité garantie, livraison rapide. Prix : [X] F. Commande sur WhatsApp maintenant, stock limité !";
- if(q.includes('client'))r="Réponds vite, sois poli, confirme le prix et la livraison, puis propose T-Money ou Moov Money pour réserver le produit.";
- document.getElementById('ai_result').innerHTML=`<div class="card"><b>Assistant IA :</b><p>${r}</p></div>`;};
-// Boutons des 4 modules + message vendeur, ajoutés à l'écran AI et Boutique
 document.addEventListener('DOMContentLoaded',()=>{
- const ai=document.querySelector('#ai .card');
- if(ai){const d=document.createElement('div');
- d.innerHTML=`<div class="row"><button onclick="aiImage()">🖼 Image</button><button onclick="aiVideo()">🎬 Vidéo IA</button></div>
- <div class="row"><button onclick="aiPdf()">📕 PDF / Livre</button><button class="alt" onclick="aiAssistant()">🤖 Assistant IA</button></div>`;
- ai.appendChild(d);}
- const b=document.querySelector('#boutique .card');
- if(b){const btn=document.createElement('button');btn.textContent='💬 Laisser un message au vendeur';
- btn.onclick=window.messageVendeur;b.appendChild(btn);}
+ const eq=[...document.querySelectorAll('#work .card')][1];
+ if(eq){eq.innerHTML=`<h2>Espace équipe — Connexion travailleur</h2>
+ <input id="w_numero" placeholder="Ton numéro">
+ <input id="w_pass" type="password" placeholder="Ton mot de passe">
+ <button onclick="loginTravailleur()">Se connecter à mon espace</button>
+ <div id="w_espace"></div>`;}
 });
+let travailleurActuel=null;
+window.loginTravailleur=async function(){
+ const num=document.getElementById('w_numero').value.trim();
+ const pass=document.getElementById('w_pass').value;
+ if(!num||!pass){alert("Écris ton numéro et ton mot de passe.");return;}
+ const {data,error}=await db.from('travailleurs').select('*').eq('numero',num).eq('mot_de_passe',pass).single();
+ if(error||!data){alert("Numéro ou mot de passe incorrect.");return;}
+ travailleurActuel=data;afficherEspaceTravailleur();};
+window.afficherEspaceTravailleur=async function(){
+ const t=travailleurActuel;
+ const {data:cmds}=await db.from('commandes_pub').select('*').neq('statut','traitee').order('created_at',{ascending:false});
+ document.getElementById('w_espace').innerHTML=
+ `<div class="poster"><h3>Bienvenue ${t.nom}</h3>
+ <h2>Mon solde : ${t.montant_cumule} F</h2>
+ <p>${t.commandes_traitees} commande(s) traitée(s) · 100 F par commande</p></div>
+ <h3>Commandes à traiter</h3>`+
+ ((cmds||[]).map(c=>`<p><b>${c.produit}</b><br><small>${c.description||''}</small></p>
+ <button onclick="traiterCommande('${c.id}')">✅ Marquer traitée (+100 F)</button>`).join('')
+ ||'<p><small>Aucune commande en attente.</small></p>');};
+window.traiterCommande=async function(id){
+ const t=travailleurActuel;
+ await db.from('commandes_pub').update({statut:'traitee',travailleur_id:t.id}).eq('id',id);
+ const {data}=await db.from('travailleurs').update({
+   commandes_traitees:t.commandes_traitees+1,
+   montant_cumule:t.montant_cumule+100}).eq('id',t.id).select().single();
+ if(data)travailleurActuel=data;
+ alert("Commande traitée : +100 F sur ton solde !");
+ afficherEspaceTravailleur();loadTravailleurs();};
 </script>
 </body></html>
