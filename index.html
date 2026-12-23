@@ -54,6 +54,11 @@ small{color:#bbb}.hidden{display:none}
 <input id="p_cat" placeholder="Catégorie">
 <select id="p_type"><option value="physique">Produit physique (livraison)</option>
 <option value="pdf">Produit PDF (téléchargement)</option></select>
+<label><small>📸 Photos du produit (choisis dans ta galerie)</small></label>
+<input id="p_photos" type="file" accept="image/*" multiple onchange="apercuPhotos()">
+<div id="p_apercu" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+<label><small>📕 Fichier PDF (si produit PDF)</small></label>
+<input id="p_pdf" type="file" accept="application/pdf">
 <button onclick="addProduit()">Ajouter le produit</button></div>
 <div class="card"><h2>Produits</h2><div id="produits"></div></div>
 </section>
@@ -95,28 +100,39 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
 function show(id){['boutique','pub','ai','work'].forEach(s=>$(s).classList.toggle('hidden',s!==id));}
 async function check(){const {data}=await db.auth.getSession();
- const u=data.session&&data.session.user;
- $('status').textContent = (u&&u.email) ? "Connecté : "+u.email : "Supabase branché. Connecte-toi ou crée ton compte vendeur.";}
-function valideAuth(){const e=$('email').value.trim(),p=$('password').value;
- if(!e||!e.includes('@')){alert("Écris d'abord ton email.");return false;}
- if(!p||p.length<6){alert("Écris un mot de passe d'au moins 6 caractères.");return false;}
- return true;}
-async function signUp(){if(!valideAuth())return;const {error}=await db.auth.signUp({email:$('email').value,password:$('password').value});
+ $('status').textContent = data.session ? "Connecté : "+data.session.user.email : "Supabase branché. Connecte-toi ou crée ton compte vendeur.";}
+async function signUp(){const {error}=await db.auth.signUp({email:$('email').value,password:$('password').value});
  alert(error?error.message:"Compte créé. Vérifie ton email si demandé, puis connecte-toi.");check();}
-async function signIn(){if(!valideAuth())return;const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});
+async function signIn(){const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});
  alert(error?error.message:"Bienvenue !");check();}
 async function signOut(){await db.auth.signOut();check();}
 async function saveVendeur(){
  const v={};['nom_complet','whatsapp','tiktok','facebook','nom_boutique','description_boutique','numero_tmoney','titulaire_tmoney','numero_moov','titulaire_moov'].forEach(f=>v[f]=$(f).value);
  const {error}=await db.from('vendeurs').insert(v);
  alert(error?error.message:"Boutique enregistrée dans Supabase !");}
+function apercuPhotos(){const f=$('p_photos').files;
+ $('p_apercu').innerHTML=[...f].map(x=>`<img src="${URL.createObjectURL(x)}" style="width:90px;height:90px;object-fit:cover;border-radius:12px">`).join('');}
+async function envoyerFichier(bucket,file){
+ const chemin=Date.now()+'-'+file.name.replace(/[^a-zA-Z0-9.]/g,'_');
+ const {error}=await db.storage.from(bucket).upload(chemin,file);
+ if(error)throw error;
+ return db.storage.from(bucket).getPublicUrl(chemin).data.publicUrl;}
 async function addProduit(){
- const {error}=await db.from('produits').insert({nom:$('p_nom').value,description:$('p_desc').value,prix:+$('p_prix').value,categorie:$('p_cat').value,type:$('p_type').value});
- alert(error?error.message:"Produit ajouté !");loadProduits();}
+ if(!$('p_nom').value.trim()){alert("Écris le nom du produit.");return;}
+ try{
+  let image_url=null,fichier_pdf_url=null;
+  const photos=$('p_photos').files;
+  if(photos.length)image_url=await envoyerFichier('images-produits',photos[0]);
+  const pdf=$('p_pdf').files[0];
+  if(pdf)fichier_pdf_url=await envoyerFichier('pdfs',pdf);
+  const {error}=await db.from('produits').insert({nom:$('p_nom').value,description:$('p_desc').value,prix:+$('p_prix').value,categorie:$('p_cat').value,type:$('p_type').value,image_url,fichier_pdf_url});
+  if(error)throw error;
+  alert("Produit ajouté avec sa photo !");loadProduits();
+ }catch(e){alert("Erreur : "+e.message);}}
 async function loadProduits(){
  const {data,error}=await db.from('produits').select('*').order('created_at',{ascending:false});
  $('produits').innerHTML = error ? "<small>"+error.message+"</small>" :
-  (data||[]).map(p=>`<p><b>${p.nom}</b> — ${p.prix} F · ${p.type}<br><small>${p.description||''}</small></p>
+  (data||[]).map(p=>`${p.image_url?`<img src="${p.image_url}" style="width:100%;max-height:260px;object-fit:cover;border-radius:14px">`:''}<p><b>${p.nom}</b> — ${p.prix} F · ${p.type}<br><small>${p.description||''}</small></p>
   <div class="row"><button>Commander maintenant (WhatsApp)</button><button class="alt">Acheter ce produit</button></div>`).join('') || "<small>Aucun produit pour le moment.</small>";}
 async function addCommande(){
  const {error}=await db.from('commandes_pub').insert({produit:$('c_produit').value,description:$('c_desc').value});
@@ -127,7 +143,7 @@ async function loadCommandes(){
   (data||[]).map(c=>`<p><b>${c.produit}</b> — ${c.statut}<br><small>${c.description||''}</small></p>`).join('') || "<small>Aucune commande.</small>";
  $('commandes').innerHTML=html;$('equipe_commandes').innerHTML=html;}
 async function addTravailleur(){
- const {error}=await db.from('travailleurs').insert({nom:$('t_nom').value,numero:$('t_numero').value,mot_de_passe:$('t_pass').value});
+ const {error}=await db.from('travailleurs').insert({nom:$('t_nom').value,numero:$('t_numero').value});
  alert(error?error.message:"Travailleur enregistré !");loadTravailleurs();}
 async function loadTravailleurs(){
  const {data,error}=await db.from('travailleurs').select('*');
@@ -135,43 +151,4 @@ async function loadTravailleurs(){
   (data||[]).map(t=>`<p><b>${t.nom}</b> (${t.numero})<br>Commandes traitées : ${t.commandes_traitees} · <b>Solde : ${t.montant_cumule} F</b></p>`).join('');}
 function aiDemo(){$('ai_result').innerHTML="<p>Demande reçue : <b>"+$('ai_prompt').value+"</b><br><small>Les modèles IA (image, vidéo, PDF, assistant) seront branchés ici.</small></p>";}
 check();loadProduits();loadCommandes();loadTravailleurs();
-</script>
-<script>
-document.addEventListener('DOMContentLoaded',()=>{
- const eq=[...document.querySelectorAll('#work .card')][1];
- if(eq){eq.innerHTML=`<h2>Espace équipe — Connexion travailleur</h2>
- <input id="w_numero" placeholder="Ton numéro">
- <input id="w_pass" type="password" placeholder="Ton mot de passe">
- <button onclick="loginTravailleur()">Se connecter à mon espace</button>
- <div id="w_espace"></div>`;}
-});
-let travailleurActuel=null;
-window.loginTravailleur=async function(){
- const num=document.getElementById('w_numero').value.trim();
- const pass=document.getElementById('w_pass').value;
- if(!num||!pass){alert("Écris ton numéro et ton mot de passe.");return;}
- const {data,error}=await db.from('travailleurs').select('*').eq('numero',num).eq('mot_de_passe',pass).single();
- if(error||!data){alert("Numéro ou mot de passe incorrect.");return;}
- travailleurActuel=data;afficherEspaceTravailleur();};
-window.afficherEspaceTravailleur=async function(){
- const t=travailleurActuel;
- const {data:cmds}=await db.from('commandes_pub').select('*').neq('statut','traitee').order('created_at',{ascending:false});
- document.getElementById('w_espace').innerHTML=
- `<div class="poster"><h3>Bienvenue ${t.nom}</h3>
- <h2>Mon solde : ${t.montant_cumule} F</h2>
- <p>${t.commandes_traitees} commande(s) traitée(s) · 100 F par commande</p></div>
- <h3>Commandes à traiter</h3>`+
- ((cmds||[]).map(c=>`<p><b>${c.produit}</b><br><small>${c.description||''}</small></p>
- <button onclick="traiterCommande('${c.id}')">✅ Marquer traitée (+100 F)</button>`).join('')
- ||'<p><small>Aucune commande en attente.</small></p>');};
-window.traiterCommande=async function(id){
- const t=travailleurActuel;
- await db.from('commandes_pub').update({statut:'traitee',travailleur_id:t.id}).eq('id',id);
- const {data}=await db.from('travailleurs').update({
-   commandes_traitees:t.commandes_traitees+1,
-   montant_cumule:t.montant_cumule+100}).eq('id',t.id).select().single();
- if(data)travailleurActuel=data;
- alert("Commande traitée : +100 F sur ton solde !");
- afficherEspaceTravailleur();loadTravailleurs();};
-</script>
-</body></html>
+</script></body></html>
